@@ -682,7 +682,14 @@ app.get('/api/audit',admin,(req,res)=>res.json(q('SELECT a.*,u.username FROM aud
 // Set the key before starting the server:  GROQ_API_KEY=gsk_...
 // Optional: GROQ_MODEL, GROQ_FALLBACK_MODEL (text), GROQ_VISION_MODEL, GROQ_VISION_FALLBACK_MODEL (photos), CHAT_LIMIT, CHAT_UPLOAD_LIMIT
 // PDF reading needs one package:  npm install pdf-parse@1.1.1
-const AI_KEY=process.env.GROQ_API_KEY||'';
+// the key is read forgivingly: extra spaces / quotes around the value, or a space in the variable name, no longer break it
+const AI_KEYNAME=Object.keys(process.env).find(k=>k.trim().toUpperCase()==='GROQ_API_KEY');
+const AI_KEY=AI_KEYNAME?String(process.env[AI_KEYNAME]).trim().replace(/^["'\s]+|["'\s]+$/g,''):'';
+{ // startup note for the Railway logs (shows names and lengths only, never the key itself)
+  const seen=Object.keys(process.env).filter(k=>/groq/i.test(k));
+  console.log(AI_KEY?`[PAEC AI] key found (variable "${AI_KEYNAME}", ${AI_KEY.length} characters)${AI_KEY.startsWith('gsk_')?'':' - WARNING: it does not start with gsk_'}`
+    :`[PAEC AI] NO KEY FOUND. Variables with "groq" in the name: ${seen.length?seen.map(k=>JSON.stringify(k)).join(', '):'none'}. Add GROQ_API_KEY in the Railway Variables tab and redeploy.`);
+}
 const AI_MODELS=[...new Set([process.env.GROQ_MODEL||'openai/gpt-oss-120b',process.env.GROQ_FALLBACK_MODEL||'openai/gpt-oss-20b'])];
 const AI_VISION=[...new Set([process.env.GROQ_VISION_MODEL||'meta-llama/llama-4-scout-17b-16e-instruct',process.env.GROQ_VISION_FALLBACK_MODEL||'meta-llama/llama-4-maverick-17b-128e-instruct'])];
 const AI_LIMIT=+process.env.CHAT_LIMIT||30,AI_UPLOADS=+process.env.CHAT_UPLOAD_LIMIT||5,AI_WINDOW=3600e3,AI_DOC_MAX=9000;   // per user per hour
