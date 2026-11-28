@@ -270,3 +270,96 @@ table.mg{width:auto;border-collapse:separate;border-spacing:0}
  .mg .s2{left:56px;min-width:120px;white-space:normal}
  .mc{font-size:16px}
 }
+
+/* admin attendance: student search */
+.mut{color:var(--mut);font-size:13px}
+.sl{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+.sr{display:flex;gap:10px;align-items:center;text-align:left;padding:10px 12px;border-radius:12px}
+.sr b{min-width:66px;color:var(--pri)}
+.sr span{flex:1;font-weight:500}
+.sr small{color:var(--mut)}
+.segb{display:flex;gap:6px;flex-wrap:wrap}
+.segb button{min-width:84px;padding:6px 12px;font-weight:600;background:var(--soft);transform:none!important;box-shadow:none!important}
+.segb button.on{color:#fff;border-color:transparent}
+.segb button.on[data-v=Present]{background:var(--ok)}
+.segb button.on[data-v=Absent]{background:var(--bad)}
+.segb button.on[data-v=Leave]{background:var(--mut)}
+[data-theme=dark] .segb button.on{color:#06201a}
+@media(max-width:800px){.segb{width:100%}.segb button{flex:1;min-width:0}}
+
+/* students page filter chips */
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chips button{padding:5px 12px;font-size:13px;border-radius:99px}
+.chips button b{margin-left:8px;color:var(--pri)}
+.chips button.pri b{color:#fff}
+
+/* ═════════ PAEC AI chatbot ═════════ */
+.ai-fab{position:fixed;right:22px;bottom:22px;z-index:60;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;border:0;background:none;box-shadow:none;cursor:pointer;border-radius:0}
+.ai-fab:hover{border:0;box-shadow:none;transform:translateY(-3px)}
+.ai-orb{position:relative;width:66px;height:66px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--btn1),var(--btn2));box-shadow:0 14px 30px -10px #04271fcc,0 0 0 4px #ffffff99;animation:aiFloat 3.6s ease-in-out infinite}
+.ai-orb::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--gold);opacity:0;animation:aiPulse 2.8s ease-out infinite}
+.ai-orb svg{width:46px;height:46px}
+.ai-lab{padding:3px 12px;border-radius:99px;font:700 12px/1.4 ui-sans-serif,system-ui,sans-serif;letter-spacing:.06em;color:#10202a;background:linear-gradient(120deg,var(--gold),var(--gold2));box-shadow:0 6px 14px -8px #000a}
+@keyframes aiFloat{50%{transform:translateY(-4px)}}
+@keyframes aiPulse{0%{opacity:.75;transform:scale(.92)}100%{opacity:0;transform:scale(1.28)}}
+@keyframes aiBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes aiFade{from{opacity:0}}
+.ai-bot-eye{transform-box:fill-box;transform-origin:center;animation:aiBlink 4.5s infinite}
+.ai-ov{position:fixed;inset:0;z-index:80;display:none;background:rgba(6,17,22,.25);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+.ai-ov.open{display:block;animation:aiFade .25s ease both}
+.ai-win{position:absolute;right:22px;bottom:22px;width:min(410px,calc(100vw - 24px));height:min(620px,calc(100vh - 44px));display:flex;flex-direction:column;overflow:hidden;border-radius:22px;background:var(--card);border:1px solid var(--line);box-shadow:0 40px 90px -24px #000c;animation:pop .3s cubic-bezier(.2,.8,.2,1) both}
+.ai-hd{position:relative;display:flex;align-items:center;gap:10px;padding:14px 14px 15px 16px;color:#fff;background:linear-gradient(110deg,#04271f,#0a5c4a 60%,#0c725a)}
+.ai-hd::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--gold),var(--gold2),var(--gold))}
+.ai-av{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:#fff;box-shadow:0 0 0 2px var(--gold)}
+.ai-av svg{width:30px;height:30px}
+.ai-av.s{width:30px;height:30px;box-shadow:0 0 0 1.5px var(--gold)}
+.ai-av.s svg{width:21px;height:21px}
+.ai-ti{flex:1;min-width:0;display:flex;flex-direction:column}
+.ai-ti b{font:700 1.15rem "Iowan Old Style",Georgia,serif;letter-spacing:.03em}
+.ai-ti small{display:flex;align-items:center;gap:6px;color:var(--gold2);font-size:12px}
+.ai-dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 3px #4ade8040}
+.ai-ib{width:34px;height:34px;padding:0;display:grid;place-items:center;border-radius:10px;color:#fff;background:#ffffff1a;border:1px solid #ffffff40}
+.ai-ib:hover{background:#ffffff30}
+.ai-ib svg{width:18px;height:18px}
+.ai-body{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:16px;background:linear-gradient(var(--soft),var(--card))}
+.ai-m{display:flex;gap:8px;align-items:flex-end}
+.ai-m.me{justify-content:flex-end}
+.ai-b{max-width:82%;padding:10px 13px;border-radius:16px;font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.ai-m.bot .ai-b{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px;box-shadow:var(--sh)}
+.ai-m.me .ai-b{color:#fff;background:linear-gradient(120deg,var(--btn1),var(--btn2));border-bottom-right-radius:5px}
+.ai-m.err .ai-b{border-color:var(--bad);color:var(--bad)}
+.ai-b p{margin:0 0 .5em}.ai-b p:last-child{margin:0}
+.ai-b ul,.ai-b ol{margin:.3em 0 .5em;padding-left:1.3em}
+.ai-b code{background:var(--soft);padding:1px 5px;border-radius:5px;font-size:.9em}
+.ai-b pre{margin:.4em 0;padding:10px;border-radius:10px;background:#0c2230;color:#e9f2f0;overflow:auto;font-size:13px}
+.ai-chips{display:flex;flex-wrap:wrap;gap:8px;padding-left:38px}
+.ai-chips button{padding:6px 12px;font-size:13px;border-radius:99px}
+.ai-ty{display:flex;gap:4px;align-items:center;padding:14px}
+.ai-ty i{width:7px;height:7px;border-radius:50%;background:var(--mut);animation:aiDots 1.2s infinite}
+.ai-ty i:nth-child(2){animation-delay:.15s}.ai-ty i:nth-child(3){animation-delay:.3s}
+@keyframes aiDots{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}
+.ai-ft{padding:12px 14px 10px;border-top:1px solid var(--line);background:var(--card)}
+.ai-in{display:flex;gap:8px;align-items:flex-end}
+.ai-in textarea{resize:none;max-height:110px;padding:10px 12px;line-height:1.4;border-radius:14px}
+.ai-send{flex:none;width:42px;height:42px;padding:0;display:grid;place-items:center;border-radius:12px;color:#fff;border:0;background:linear-gradient(120deg,var(--btn1),var(--btn2))}
+.ai-send svg{width:20px;height:20px}
+.ai-ft small{display:block;margin-top:8px;text-align:center;color:var(--mut);font-size:11.5px}
+@media(max-width:800px){
+ .ai-fab{right:14px;bottom:14px}
+ .ai-orb{width:58px;height:58px}.ai-orb svg{width:40px;height:40px}
+ .ai-win{right:0;bottom:0;width:100%;height:88vh;border-radius:22px 22px 0 0}
+ .ai-in textarea{font-size:16px}
+}
+
+/* PAEC AI attachments */
+.ai-attach{flex:none;width:42px;height:42px;padding:0;display:grid;place-items:center;border-radius:12px;background:var(--soft);color:var(--ink2)}
+.ai-attach svg{width:20px;height:20px}
+.ai-attach:disabled{opacity:.4}
+.ai-att-row:empty{display:none}
+.ai-att-row{margin-bottom:8px}
+.ai-chip{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.ai-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:none}
+.ai-pdf{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--bad);color:#fff;font:700 11px ui-sans-serif,system-ui,sans-serif}
+.ai-cn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.ai-chip button{flex:none;width:26px;height:26px;padding:0;display:grid;place-items:center;border-radius:50%;font-size:18px;line-height:1}
+.ai-file{display:inline-block;max-width:100%;margin-bottom:6px;padding:2px 10px;border-radius:99px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#ffffff2e}

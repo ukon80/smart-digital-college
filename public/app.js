@@ -425,10 +425,26 @@ async function dash() {
     + dueCard + formCard + `<div class="g3">${overall}${counts}${fees}</div><div class="g2">${trend}${subj}</div>` + upcoming(d) + news;
 }
 
+/* ───────────── list of login details shown after an Excel import ───────────── */
+function showCreds(list) {
+  if (!list.length) return;
+  const head = ['Sr', 'Name', 'Roll No', 'Class', 'Section', 'Username', 'Password'];
+  const lines = list.map((s, i) => [i + 1, s.name, s.roll_no, s.class, s.section, s.username, s.password]);
+  const d = showDlg(`<h3>${list.length} students imported</h3>
+    <p style="color:var(--mut)">These login details were created. Download or print this list now so you can hand it out. The username is the student's last name (a number is added when two students share one).</p>
+    <div class="tw" style="max-height:50vh;overflow:auto"><table><thead><tr>${head.slice(1).map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${list.map(s => `<tr>
+      <td data-label="Name">${esc(s.name)}</td><td data-label="Roll No">${esc(s.roll_no)}</td><td data-label="Class">${esc(s.class)}</td><td data-label="Section">${esc(s.section)}</td>
+      <td data-label="Username"><b>${esc(s.username)}</b></td><td data-label="Password">${esc(s.password)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="row" style="margin:16px 0 0;justify-content:flex-end"><button type="button" id="cX">Download Excel</button><button type="button" id="cP">Print</button><button type="button" class="pri cancel">Close</button></div>`, 'wide');
+  $('.cancel', d).onclick = () => d.close();
+  $('#cX', d).onclick = () => go(async () => exportXlsx('student-logins.xlsx', 'Logins', [[COLLEGE], ['NEW STUDENT LOGIN DETAILS'], [], head, ...lines]));
+  $('#cP', d).onclick = () => printTable('NEW STUDENT LOGIN DETAILS', ['Total students: ' + list.length], head, lines);
+}
+
 /* ───────────── accounts: students / teachers / fee accounts / all users ───────────── */
 const accounts = role => async () => {
   const all = await api('/users');
-  const rows = role ? all.filter(u => u.role === role) : all;
+  const rows = role === 'staff' ? all.filter(u => u.role === 'admin' || u.role === 'accounts') : role ? all.filter(u => u.role === role) : all;
 
   const cols = [
     { h: 'Name', v: u => u.name },
@@ -444,7 +460,7 @@ const accounts = role => async () => {
           }
         ]
       : []),
-    ...(!role ? [{ h: 'Role', v: u => u.role === 'accounts' ? 'fee accounts' : u.role }] : []),
+    ...(!role || role === 'staff' ? [{ h: 'Role', v: u => u.role === 'accounts' ? 'fee accounts' : u.role }] : []),
     {
       h: 'Status',
       v: u => u.active
@@ -456,7 +472,7 @@ const accounts = role => async () => {
 
   AFTER.fn = null;
 
-  const t = table(rows, cols, {
+  const topts = {
     actions: Object.assign(
       u => `
         <button class="sm" data-act="e" data-id="${u.id}">Edit</button>
@@ -493,24 +509,90 @@ const accounts = role => async () => {
         }
       }
     )
-  });
+  };
+  const sfHtml = `<div class="card" id="sflt"><div class="row" style="margin:0">
+      <input id="sfq" placeholder="Search by name, roll no or username" style="flex:1;min-width:200px" autocomplete="off">
+      <select name="class_id"><option value="">Select class</option>${opts('classes').map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join('')}</select>
+      <select name="section_id"><option value="">All sections</option></select></div>
+      <div id="schips" class="chips"></div></div>`;
+  const searchHtml = `<div class="card"><div class="row" style="margin:0"><input id="tq" placeholder="Search by name or username" style="flex:1;min-width:200px" autocomplete="off"></div></div>`;
+  const t = (role === 'student' || role === 'teacher' || role === 'staff') ? '<div id="slist"></div>' : table(rows, cols, topts);
 
   const prev = AFTER.fn;
 
   AFTER.fn = () => {
     if (prev) prev();
 
-    $('#add').onclick = () => open({ role: role || 'student' });
+    $('#add').onclick = () => open({ role: role === 'staff' ? 'accounts' : (role || 'student') });
+
+    if (role === 'teacher' || role === 'staff') {
+      const tq = $('#tq'), slist = $('#slist');
+      S.tf = S.tf || {};
+      tq.value = S.tf[role] || '';
+      const drawList = () => {
+        S.tf[role] = tq.value;
+        const words = tq.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const m = rows.filter(u => words.every(w => (u.name + ' ' + u.username).toLowerCase().includes(w)));
+        slist.innerHTML = `<p class="mut" style="margin:0 0 10px"><b>${m.length}</b> of ${rows.length}</p>` + table(m, cols, topts);
+      };
+      tq.oninput = drawList;
+      drawList();
+    }
 
     if (role === 'student') {
+      /* class / section / search filter: students are shown only for the chosen class or search */
+      S.sf = S.sf || { q: '', c: '', s: '' };
+      const flt = $('#sflt'), slist = $('#slist'), sq = $('#sfq');
+      const selC = $('[name=class_id]', flt), selS = $('[name=section_id]', flt);
+      sq.value = S.sf.q;
+      selC.value = S.sf.c;
+      flt._vals = { section_id: S.sf.s };
+      linkClassSection(flt);
+      const secName = id => nm('sections', id);
+      const drawStudents = () => {
+        const words = sq.value.toLowerCase().trim().split(/\s+/).filter(Boolean), c = selC.value, s = selS.value;
+        S.sf = { q: sq.value, c, s };
+        const counts = new Map();
+        rows.forEach(u => { const k = u.class_id + '|' + u.section_id; counts.set(k, (counts.get(k) || 0) + 1); });
+        const keys = [...counts.keys()].sort((a, b) => {
+          const [ac, as] = a.split('|'), [bc, bs] = b.split('|');
+          return nm('classes', ac).localeCompare(nm('classes', bc), undefined, { numeric: true }) || secName(as).localeCompare(secName(bs), undefined, { numeric: true });
+        });
+        $('#schips').innerHTML = keys.map(k => {
+          const [kc, ks] = k.split('|');
+          return `<button type="button" class="${c === kc && s === ks ? 'pri' : ''}" data-c="${kc}" data-s="${ks}">${esc(nm('classes', kc))} – ${esc(secName(ks))}<b>${counts.get(k)}</b></button>`;
+        }).join('');
+        if (!words.length && !c) {
+          slist.innerHTML = '<p class="hint" style="margin:0">Choose a class (and section) above, or search a name / roll no, to see students.</p>';
+          return;
+        }
+        const m = rows.filter(u => (!c || String(u.class_id) === c) && (!s || String(u.section_id) === s) &&
+          words.every(w => (u.name + ' ' + u.roll_no + ' ' + u.username).toLowerCase().includes(w)))
+          .sort((a, b) => (a.class_id - b.class_id) || (a.section_id - b.section_id) || String(a.roll_no).localeCompare(String(b.roll_no), undefined, { numeric: true }));
+        const head = [c ? nm('classes', c) : null, c && s ? secName(s) : null].filter(Boolean).join(' – ');
+        slist.innerHTML = `<p class="mut" style="margin:0 0 10px"><b>${m.length}</b> student${m.length === 1 ? '' : 's'}${head ? ' in ' + esc(head) : ''}</p>` + table(m, cols, topts);
+      };
+      sq.oninput = drawStudents;
+      selC.addEventListener('change', drawStudents);
+      selS.addEventListener('change', drawStudents);
+      $('#schips').onclick = e => {
+        const b = e.target.closest('button[data-c]');
+        if (!b) return;
+        selC.value = b.dataset.c;
+        selC.dispatchEvent(new Event('change'));
+        selS.value = b.dataset.s;
+        drawStudents();
+      };
+      drawStudents();
+
       const uploadButton = $('#excelImport');
       const fileInput = $('#excelFile');
 
       $('#excelTpl').onclick = () => {
         if (typeof XLSX === 'undefined') return toast('Excel library not loaded. Check your internet connection.', 1);
         const ws = XLSX.utils.aoa_to_sheet([
-          ['Name', 'Roll No', 'Class', 'Section', 'Username', 'Password'],
-          ['Ali Khan', '1', '11', 'A', 'ali.khan', 'Pass@1234']
+          ['Name', 'Roll No', 'Class', 'Section'],
+          ['Ali Khan', '1', '11', 'A']
         ]);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Students');
@@ -580,14 +662,12 @@ const accounts = role => async () => {
             !s.name ||
             !s.roll_no ||
             !s.class_name ||
-            !s.section_name ||
-            !s.username ||
-            !s.password
+            !s.section_name
           );
 
           if (missing !== -1) {
             throw new Error(
-              `Excel row ${missing + 2}: One or more fields are missing.`
+              `Excel row ${missing + 2}: Name, Roll No, Class and Section are required.`
             );
           }
 
@@ -608,6 +688,7 @@ const accounts = role => async () => {
           );
 
           toast(`${result.imported} students imported successfully.`);
+          showCreds(result.created || []);
 
           route();
 
@@ -633,18 +714,13 @@ const accounts = role => async () => {
       )
     ];
 
-    if (!u.id && !role) {
+    if (!u.id && (!role || role === 'staff')) {
       fs.unshift([
         'role',
         'Role',
         'select',
         {
-          opts: [
-            ['student', 'Student'],
-            ['teacher', 'Teacher'],
-            ['accounts', 'Fee accounts'],
-            ['admin', 'Admin']
-          ],
+          opts: role === 'staff' ? [['accounts', 'Fee accounts'], ['admin', 'Admin']] : [['student', 'Student'], ['teacher', 'Teacher'], ['accounts', 'Fee accounts'], ['admin', 'Admin']],
           noblank: 1
         }
       ]);
@@ -663,7 +739,7 @@ const accounts = role => async () => {
       v => {
         v.role = u.id
           ? u.role
-          : (role || v.role);
+          : ((role && role !== 'staff') ? role : v.role);
 
         return api(
           u.id ? '/users/' + u.id : '/users',
@@ -678,7 +754,7 @@ const accounts = role => async () => {
     const sync = () => {
       const rr = u.id
         ? u.role
-        : (role || f.querySelector('[name=role]')?.value);
+        : ((role && role !== 'staff') ? role : f.querySelector('[name=role]')?.value);
 
       ['roll_no', 'class_id', 'section_id'].forEach(k => {
         const field = f.querySelector(`[data-f="${k}"]`);
@@ -703,7 +779,9 @@ const accounts = role => async () => {
             ? 'Teachers'
             : role === 'accounts'
               ? 'Fee accounts users'
-              : 'User accounts'}
+              : role === 'staff'
+                ? 'Staff (admin & fee accounts)'
+                : 'User accounts'}
       </h2>
 
       ${role === 'student' ? `
@@ -724,12 +802,28 @@ const accounts = role => async () => {
       <button class="pri" id="add">+ Add</button>
     </div>
 
-    ${role === 'student' ? '<p style="color:var(--mut);margin:-4px 0 14px">Excel columns: Name, Roll No, Class, Section, Username, Password (class and section must already exist).</p>' : ''}
+    ${role === 'student' ? '<p style="color:var(--mut);margin:-4px 0 14px">Excel columns: Name, Roll No, Class, Section (class and section must already exist). Username (last name, lower case) and password (12345678) are created automatically.</p>' : ''}
+    ${role === 'student' ? sfHtml : ''}
+    ${role === 'teacher' || role === 'staff' ? searchHtml : ''}
     ${role === 'accounts' ? '<p style="color:var(--mut);margin:-4px 0 14px">These users can sign in and work only on fees: add fees/fines, receive payments, print receipts and export fee records.</p>' : ''}
 
     <div class="card">${t}</div>
   `;
 };
+
+/* ───────────── All accounts: Teachers | Staff | Students, each with its own search ───────────── */
+async function allAccounts() {
+  const tab = ['teacher', 'staff', 'student'].includes(S.accTab) ? S.accTab : 'teacher';
+  const body = await accounts(tab)();
+  const labels = [['teacher', 'Teachers'], ['staff', 'Staff'], ['student', 'Students']];
+  const tabs = `<div class="tabs" style="margin-top:0">${labels.map(([k, l]) => `<button type="button" data-ac="${k}" class="${tab === k ? 'pri' : ''}">${l}</button>`).join('')}</div>`;
+  const inner = AFTER.fn;
+  AFTER.fn = () => {
+    $$('[data-ac]').forEach(b => b.onclick = () => { S.accTab = b.dataset.ac; route(); });
+    if (inner) inner();
+  };
+  return tabs + body;
+}
 
 /* ───────────── generic admin CRUD pages ───────────── */
 const crud = (name, title, single, fields, cols, defs, hook) => async () => {
@@ -1089,7 +1183,7 @@ async function markPage() {
 }
 
 /* ───────────── admin: attendance records ───────────── */
-async function attAdmin() {
+async function attAll() {
   AFTER.fn = () => {
     const flt = $('#flt');
     linkClassSection(flt);
@@ -1123,6 +1217,145 @@ async function attAdmin() {
     <select name="subject_id"><option value="">All subjects</option>${opts('subjects').map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join('')}</select>
     <span style="color:var(--mut);font-size:13px">From</span><input type="date" name="from"><span style="color:var(--mut);font-size:13px">To</span><input type="date" name="to">
     <button class="pri" id="go">Load</button></div></div><div id="res"></div>`;
+}
+
+/* ───────────── admin: attendance (student search + subject-wise view, plus the old all-records view) ───────────── */
+async function attAdmin() {
+  const tab = S.attTab || 'student';
+  const body = tab === 'all' ? await attAll() : await attStudents();
+  const tabs = `<div class="tabs"><button type="button" data-at="student" class="${tab === 'student' ? 'pri' : ''}">Student search</button><button type="button" data-at="all" class="${tab === 'all' ? 'pri' : ''}">All records (filters)</button></div>`;
+  const inner = AFTER.fn;
+  AFTER.fn = () => {
+    $$('[data-at]').forEach(b => b.onclick = () => { S.attTab = b.dataset.at; route(); });
+    if (inner) inner();
+  };
+  return body.replace('</h2></div>', '</h2></div>' + tabs);
+}
+
+async function attStudents() {
+  const studs = await api('/fees/students');
+  const th = S.me.threshold;
+  const wd = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' });
+
+  AFTER.fn = () => {
+    const pick = $('#spick'), box = $('#sbox'), res = $('#sres');
+    let cur = null, summary = [], det = null;
+    linkClassSection(pick);
+
+    const results = () => {
+      const t = $('#sq').value.toLowerCase().trim().split(/\s+/).filter(Boolean), c = $('[name=class_id]', pick).value, s = $('[name=section_id]', pick).value;
+      if (!t.length && !c) return null;
+      return studs.filter(x => (!c || String(x.class_id) === c) && (!s || String(x.section_id) === s) &&
+        t.every(w => x.name.toLowerCase().includes(w) || String(x.roll_no).toLowerCase().includes(w))).slice(0, 40);
+    };
+    const drawResults = () => {
+      const r = results();
+      if (r === null) { res.innerHTML = '<p class="hint" style="margin:0">Type a name or a roll number (either one works), or choose a class.</p>'; return; }
+      res.innerHTML = r.length
+        ? `<div class="sl">${r.map(x => `<button type="button" class="sr" data-sid="${x.id}"><b>${esc(x.roll_no)}</b><span>${esc(x.name)}</span><small>${esc(nm('classes', x.class_id))} – ${esc(nm('sections', x.section_id))}</small></button>`).join('')}</div>${r.length >= 40 ? '<p class="hint">Showing the first 40 matches. Type more to narrow down.</p>' : ''}`
+        : '<p class="hint" style="margin:0">No student found.</p>';
+    };
+    const choose = x => { cur = x; pick.style.display = 'none'; loadSummary(); };
+
+    const loadSummary = () => go(async () => {
+      summary = await api('/attendance/summary?student_id=' + cur.id);
+      det = null;
+      drawSummary();
+    });
+
+    const drawSummary = () => {
+      const sum = k => summary.reduce((a, s) => a + (s[k] || 0), 0);
+      const P = sum('present'), A = sum('absent'), L = sum('leave'), pct = P + A ? Math.round(1000 * P / (P + A)) / 10 : null;
+      const rows = summary.map(s => ({ ...s, id: s.subject_id }));
+      box.innerHTML = `<div class="card"><div class="row" style="margin:0"><div style="flex:1"><h3 style="margin:0">${esc(cur.name)}</h3>
+          <p style="margin:2px 0 0;color:var(--mut)">Roll no <b>${esc(cur.roll_no)}</b> · Class <b>${esc(nm('classes', cur.class_id))}</b> · Section <b>${esc(nm('sections', cur.section_id))}</b></p></div>
+          <button type="button" id="sChange">Change student</button></div></div>
+        <div class="g3">${chartCard('Overall attendance', `<div class="dn-wrap">${ring(pct, 'Overall', th)}</div>`, `Required ${th}%`)}
+          ${chartCard('Summary', P + A + L ? donut([{ label: 'Present', value: P, c: 'var(--ok)' }, { label: 'Absent', value: A, c: 'var(--bad)' }, { label: 'Leave', value: L, c: 'var(--mut)' }], { center: P + A + L, sub: 'classes' }) : noData('No attendance marked yet.'))}
+          ${chartCard('By subject', hbars(summary.filter(s => s.pct != null).map(s => ({ label: s.subject, value: s.pct })), { max: 100, warn: th, line: th, fmt: v => v + '%', empty: 'No attendance marked yet.' }), 'red line = required')}</div>
+        <div class="card"><h3>Subject-wise attendance <small style="color:var(--mut);font-weight:400">· open a subject to see and edit every day</small></h3>${table(rows, [
+          { h: 'Subject', v: s => s.subject }, { h: 'Teacher', v: s => s.teacher || '—' }, { h: 'Marked', v: s => s.total },
+          { h: 'Present', v: s => s.present }, { h: 'Absent', v: s => s.absent }, { h: 'Leave', v: s => s.leave },
+          { h: 'Attendance', html: 1, v: s => `<b class="${s.pct == null ? 'Leave' : s.pct < th ? 'Absent' : 'Present'}">${s.pct == null ? '—' : s.pct + '%'}</b>` }
+        ], {
+          actions: Object.assign(s => `<button class="sm pri" data-act="o" data-id="${s.id}">Open</button>`, { handle: (a, id, s) => openSub(s) })
+        })}</div>`;
+    };
+
+    const openSub = s => go(async () => {
+      const rows = await api('/attendance?' + new URLSearchParams({ student_id: cur.id, subject_id: s.subject_id }));
+      det = { s, rows, f: 'all', from: '', to: '' };
+      drawDet();
+    });
+
+    const drawDet = () => {
+      const inRange = det.rows.filter(r => (!det.from || r.date >= det.from) && (!det.to || r.date <= det.to));
+      const kind = r => r.status === 'Late' ? 'Present' : r.status;
+      const cnt = { Present: 0, Absent: 0, Leave: 0 };
+      inRange.forEach(r => { cnt[kind(r)]++; });
+      const list = inRange.filter(r => det.f === 'all' || kind(r) === det.f);
+      const fb = (k, l, n) => `<button type="button" data-f="${k}" class="${det.f === k ? 'pri' : ''}">${l} (${n})</button>`;
+      box.innerHTML = `<div class="card"><div class="row" style="margin:0 0 8px"><button type="button" id="dBack">← All subjects</button>
+          <div style="flex:1"><h3 style="margin:0">${esc(det.s.subject)}</h3><small style="color:var(--mut)">${esc(cur.name)} · Roll ${esc(cur.roll_no)}${det.s.teacher ? ' · ' + esc(det.s.teacher) : ''}</small></div></div>
+        <div class="row">${fb('all', 'All', inRange.length)}${fb('Present', 'Present', cnt.Present)}${fb('Absent', 'Absent', cnt.Absent)}${fb('Leave', 'Leave', cnt.Leave)}
+          <span style="flex:1"></span><span class="mut">From</span><input type="date" id="dfrom" value="${det.from}"><span class="mut">To</span><input type="date" id="dto" value="${det.to}"></div>
+        ${list.length ? `<div class="tw"><table><thead><tr><th>Date</th><th>Day</th><th>Marked by</th><th>Status (click to change)</th><th></th></tr></thead><tbody>${list.map(r => `<tr>
+          <td data-label="Date">${esc(fmtD(r.date))}</td><td data-label="Day">${esc(wd(r.date))}</td><td data-label="Marked by">${esc(r.teacher || '')}</td>
+          <td data-label="Status"><div class="segb" data-id="${r.id}">${['Present', 'Absent', 'Leave'].map(v => `<button type="button" data-v="${v}" class="${kind(r) === v ? 'on' : ''}">${v}</button>`).join('')}</div></td>
+          <td class="act" data-label=""><button type="button" class="sm danger" data-del="${r.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No records for this filter.</div>'}
+        ${det.rows.length >= 500 ? '<p class="hint">Showing the latest 500 records. Use the date filter to narrow down.</p>' : ''}</div>`;
+    };
+
+    box.onclick = e => {
+      const b = e.target.closest('button');
+      if (!b || !det && !b.id) return;
+      if (b.id === 'sChange') { cur = null; box.innerHTML = ''; pick.style.display = ''; $('#sq').focus(); return; }
+      if (b.id === 'dBack') { loadSummary(); return; }
+      if (b.dataset.f && det) { det.f = b.dataset.f; drawDet(); return; }
+      if (b.dataset.del && det) {
+        const id = +b.dataset.del;
+        if (!confirm('Delete this attendance record?')) return;
+        go(async () => { await api('/attendance/' + id, 'DELETE'); det.rows = det.rows.filter(x => x.id !== id); toast('Deleted'); drawDet(); });
+        return;
+      }
+      if (b.dataset.v && det) {
+        const id = +b.closest('.segb').dataset.id, r = det.rows.find(x => x.id === id), v = b.dataset.v;
+        if (!r || (r.status === v) || (r.status === 'Late' && v === 'Present')) return;
+        go(async () => {
+          $$('button', b.closest('.segb')).forEach(x => { x.disabled = true; });
+          try { await api('/attendance/' + id, 'PUT', { status: v }); r.status = v; toast('Updated'); }
+          finally { drawDet(); }
+        });
+      }
+    };
+    box.onchange = e => {
+      if (!det) return;
+      if (e.target.id === 'dfrom') { det.from = e.target.value; drawDet(); }
+      else if (e.target.id === 'dto') { det.to = e.target.value; drawDet(); }
+    };
+
+    res.onclick = e => {
+      const b = e.target.closest('[data-sid]');
+      if (b) choose(studs.find(x => String(x.id) === b.dataset.sid));
+    };
+    $('#sq').oninput = drawResults;
+    $('#sq').onkeydown = e => {
+      if (e.key !== 'Enter') return;
+      const r = results();
+      if (r && r.length === 1) choose(r[0]);
+    };
+    $('[name=class_id]', pick).addEventListener('change', drawResults);
+    $('[name=section_id]', pick).addEventListener('change', drawResults);
+    drawResults();
+    $('#sq').focus();
+  };
+
+  return `<div class="row"><h2>Attendance records</h2></div>
+    <div class="card" id="spick"><div class="row" style="margin:0">
+      <input id="sq" placeholder="Search by student name or roll number" style="flex:1;min-width:220px" autocomplete="off">
+      <select name="class_id"><option value="">All classes</option>${opts('classes').map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join('')}</select>
+      <select name="section_id"><option value="">All sections</option></select></div>
+      <div id="sres" style="margin-top:12px"></div></div><div id="sbox"></div>`;
 }
 
 /* ───────────── admin: reports ───────────── */
@@ -1931,7 +2164,7 @@ const PAGES = {
   students: { roles: A, fn: accounts('student') },
   teachers: { roles: A, fn: accounts('teacher') },
   feestaff: { roles: A, fn: accounts('accounts') },
-  users: { roles: A, fn: accounts() },
+  users: { roles: A, fn: allAccounts },
   classes: { roles: A, fn: classesPage },
   sections: { roles: A, fn: sectionsPage },
   subjects: { roles: A, fn: subjectsPage },
@@ -2001,6 +2234,211 @@ async function route() {
   badge();
 }
 
+/* ───────────── PAEC AI: floating study chatbot (students & teachers) ───────────── */
+const BOT = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <line x1="32" y1="6" x2="32" y2="14" stroke="#0a5c4a" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="6" r="4" fill="#ebc872" stroke="#0a5c4a" stroke-width="2"/>
+  <rect x="4" y="28" width="7" height="15" rx="3.5" fill="#ebc872" stroke="#0a5c4a" stroke-width="2"/>
+  <rect x="53" y="28" width="7" height="15" rx="3.5" fill="#ebc872" stroke="#0a5c4a" stroke-width="2"/>
+  <rect x="9" y="14" width="46" height="41" rx="15" fill="#ffffff" stroke="#0a5c4a" stroke-width="3"/>
+  <rect x="15" y="24" width="34" height="19" rx="9.5" fill="#0a5c4a"/>
+  <circle class="ai-bot-eye" cx="25" cy="33.5" r="3.8" fill="#7ff0cf"/>
+  <circle class="ai-bot-eye" cx="39" cy="33.5" r="3.8" fill="#7ff0cf"/>
+  <path d="M26 48.5 Q32 53 38 48.5" fill="none" stroke="#0a5c4a" stroke-width="2.8" stroke-linecap="round"/>
+</svg>`;
+const AI = { open: false, msgs: [], busy: false, left: null, limit: 30, up: null, upLimit: 5, att: null, reading: false, enabled: undefined, esc: null };
+
+function readB64(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1] || '');
+    r.onerror = () => rej(new Error('The file could not be read.'));
+    r.readAsDataURL(file);
+  });
+}
+/* photo -> smaller JPEG (max 1280 px) so it uploads fast and stays under the size limits */
+function resizeImage(file, maxSide = 1280, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(new Error('The image could not be read.'));
+    r.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('This image could not be opened. Please use a JPG or PNG photo.'));
+      img.onload = () => {
+        const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/jpeg', quality);
+        if (out.length > 3.0e6) reject(new Error('This image is too large. Please use a smaller photo.')); else resolve(out);
+      };
+      img.src = String(r.result);
+    };
+    r.readAsDataURL(file);
+  });
+}
+
+function fmtAI(t) {
+  const il = x => x.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const block = p => {
+    let out = '', list = null;
+    const close = () => { if (list) { out += '</' + list + '>'; list = null; } };
+    p.split('\n').forEach(l => {
+      const ul = l.match(/^\s*[-*•]\s+(.*)/), ol = l.match(/^\s*\d+[.)]\s+(.*)/);
+      if (ul || ol) {
+        const k = ul ? 'ul' : 'ol';
+        if (list !== k) { close(); out += '<' + k + '>'; list = k; }
+        out += '<li>' + il((ul || ol)[1]) + '</li>';
+      } else { close(); if (l.trim()) out += '<p>' + il(l) + '</p>'; }
+    });
+    close();
+    return out;
+  };
+  const s = esc(t).replace(/```(?:[a-z]*)\n?([\s\S]*?)```/g, (m, c) => '<pre>' + c.replace(/\n$/, '') + '</pre>');
+  return s.split(/(<pre>[\s\S]*?<\/pre>)/).map(p => p.startsWith('<pre>') ? p : block(p)).join('');
+}
+
+function unmountChat() {
+  const r = $('#aiRoot');
+  if (r) r.remove();
+  if (AI.esc) { document.removeEventListener('keydown', AI.esc); AI.esc = null; }
+  document.body.style.overflow = '';
+  AI.open = false;
+}
+
+function mountChat() {
+  unmountChat();
+  if (!S.me || !['student', 'teacher'].includes(S.me.role)) return;
+  AI.msgs = []; AI.busy = false; AI.left = null; AI.enabled = undefined; AI.att = null; AI.up = null; AI.reading = false;
+  const isT = S.me.role === 'teacher';
+  const chips = isT
+    ? ['Make a short quiz for my class', 'Explain a concept in simple words', 'Create lesson notes', 'Suggest a class activity']
+    : ['Explain a topic in simple words', 'Help me solve a problem', 'Quiz me on a chapter', 'Give me exam study tips'];
+  const root = document.createElement('div');
+  root.id = 'aiRoot';
+  root.innerHTML = `<button type="button" class="ai-fab" id="aiFab" aria-label="Open PAEC AI study assistant"><span class="ai-orb">${BOT}</span><span class="ai-lab">PAEC AI</span></button>
+    <div class="ai-ov" id="aiOv"><section class="ai-win" role="dialog" aria-label="PAEC AI chat">
+      <header class="ai-hd"><span class="ai-av">${BOT}</span>
+        <div class="ai-ti"><b>PAEC AI</b><small><i class="ai-dot"></i>Study assistant · Online</small></div>
+        <button type="button" class="ai-ib" id="aiNew" title="New chat" aria-label="Start a new chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
+        <button type="button" class="ai-ib" id="aiX" title="Close" aria-label="Close chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="ai-body" id="aiBody" aria-live="polite"></div>
+      <footer class="ai-ft"><div id="aiAtt" class="ai-att-row"></div><div class="ai-in"><button type="button" class="ai-attach" id="aiAttach" title="Attach a PDF or a photo (JPG / PNG)" aria-label="Attach a PDF or a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button><input type="file" id="aiFile" hidden accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"><textarea id="aiTx" rows="1" maxlength="1000" placeholder="Type your question here..." aria-label="Your message"></textarea>
+        <button type="button" class="ai-send" id="aiSend" aria-label="Send message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></button></div>
+        <small id="aiNote"></small></footer></section></div>`;
+  document.body.appendChild(root);
+
+  const ov = $('#aiOv'), body = $('#aiBody'), tx = $('#aiTx'), sendBtn = $('#aiSend');
+  const bubble = (who, html, err) => `<div class="ai-m ${who}${err ? ' err' : ''}">${who === 'bot' ? `<span class="ai-av s">${BOT}</span>` : ''}<div class="ai-b">${html}</div></div>`;
+
+  const attRow = () => {
+    const a = AI.att, box = $('#aiAtt');
+    if (AI.reading) { box.innerHTML = '<div class="ai-chip"><span class="ai-cn">Reading your file...</span></div>'; return; }
+    box.innerHTML = a ? `<div class="ai-chip">${a.kind === 'image' ? `<img src="${a.dataUrl}" alt="">` : '<span class="ai-pdf">PDF</span>'}
+      <span class="ai-cn" title="${esc(a.name)}">${esc(a.name)}${a.kind === 'pdf' ? ' · ' + a.pages + ' page' + (a.pages === 1 ? '' : 's') + (a.truncated ? ' (first part only)' : '') : ''}</span>
+      <button type="button" id="aiDel" aria-label="Remove attachment">×</button></div>` : '';
+  };
+  const note = () => {
+    const bits = [];
+    if (AI.left != null) bits.push(`<b>${AI.left}</b> of ${AI.limit} messages`);
+    if (AI.up != null) bits.push(`<b>${AI.up}</b> of ${AI.upLimit} uploads`);
+    $('#aiNote').innerHTML = (bits.length ? bits.join(' · ') + ' left this hour<br>' : '') + 'AI can make mistakes. Please do not share personal information.';
+    const off = AI.enabled === false || AI.left === 0;
+    tx.disabled = off;
+    sendBtn.disabled = AI.busy || AI.reading || off;
+    $('#aiAttach').disabled = off || AI.busy || AI.reading || (AI.up === 0 && !AI.att);
+    tx.placeholder = AI.enabled === false ? 'PAEC AI is not available yet' : AI.left === 0 ? 'Message limit reached for this hour' : AI.att ? 'Ask a question about your file...' : 'Type your question here...';
+    attRow();
+  };
+  const render = () => {
+    let h = bubble('bot', `Hello <b>${esc(S.me.name)}</b>! Welcome to PAEC AI. How can I help you today?`);
+    if (!AI.msgs.length && AI.enabled !== false) h += `<div class="ai-chips">${chips.map(c => `<button type="button" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+    AI.msgs.forEach(m => { h += m.role === 'user' ? bubble('me', (m.att ? `<div class="ai-file">${esc(m.att)}</div>` : '') + esc(m.content).replace(/\n/g, '<br>')) : bubble('bot', m.err ? esc(m.content) : fmtAI(m.content), m.err); });
+    if (AI.busy) h += `<div class="ai-m bot"><span class="ai-av s">${BOT}</span><div class="ai-b ai-ty"><i></i><i></i><i></i></div></div>`;
+    if (AI.enabled === false) h += bubble('bot', 'PAEC AI has not been set up yet. Please ask the administrator.', 1);
+    body.innerHTML = h;
+    body.scrollTop = body.scrollHeight;
+    note();
+  };
+  const autosize = () => { tx.style.height = 'auto'; tx.style.height = Math.min(tx.scrollHeight, 110) + 'px'; };
+
+  const send = async text => {
+    text = String(text == null ? tx.value : text).trim();
+    if (!text && AI.att) text = 'Please explain this file and summarize the key points.';
+    if (!text || AI.busy || AI.reading || AI.enabled === false || AI.left === 0) return;
+    tx.value = ''; autosize();
+    const first = AI.att && !AI.att.sent;
+    AI.msgs.push({ role: 'user', content: text, att: first ? AI.att.name : null });
+    if (AI.att) AI.att.sent = true;
+    AI.busy = true; render();
+    try {
+      const hist = AI.msgs.filter(m => !m.err).slice(-10).map(m => ({ role: m.role, content: m.content }));
+      const body = { messages: hist };
+      if (AI.att && AI.att.kind === 'pdf') body.doc = { name: AI.att.name, text: AI.att.text };
+      if (AI.att && AI.att.kind === 'image') body.image = { name: AI.att.name, dataUrl: AI.att.dataUrl };
+      const r = await api('/chat', 'POST', body);
+      AI.msgs.push({ role: 'assistant', content: r.reply });
+      AI.left = r.left; AI.limit = r.limit;
+      if (r.uploadsLeft != null) AI.up = r.uploadsLeft;
+    } catch (e) {
+      AI.msgs.push({ role: 'assistant', content: e.message || 'Something went wrong. Please try again.', err: 1 });
+      if (e.status === 429 && /messages/.test(e.message || '')) AI.left = 0;
+      if (e.status === 429 && /uploads/.test(e.message || '')) AI.up = 0;
+    } finally { AI.busy = false; render(); if (!tx.disabled) tx.focus(); }
+  };
+
+  const addFile = async f => {
+    if (!f) return;
+    const fail = m => { AI.msgs.push({ role: 'assistant', content: m, err: 1 }); render(); };
+    const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    const isImg = /^image\/(jpeg|png|webp)$/.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name);
+    if (!isPdf && !isImg) return fail('Please upload a PDF or a JPG / PNG photo.');
+    if (AI.up === 0) return fail('You have used all your file uploads for this hour. Please try again later.');
+    AI.reading = true; render();
+    try {
+      if (isImg) {
+        if (f.size > 12e6) throw new Error('This photo is too large (maximum 12 MB).');
+        AI.att = { kind: 'image', name: f.name, dataUrl: await resizeImage(f), sent: false };
+      } else {
+        if (f.size > 4e6) throw new Error('This PDF is too large (maximum 4 MB).');
+        const r = await api('/chat/pdf', 'POST', { name: f.name, data: await readB64(f) });
+        AI.att = { kind: 'pdf', name: r.name, text: r.text, pages: r.pages, truncated: r.truncated, sent: false };
+        AI.up = r.uploadsLeft;
+      }
+    } catch (e) { AI.reading = false; if (e.status === 429) AI.up = 0; return fail(e.message || 'The upload failed. Please try again.'); }
+    AI.reading = false; render(); tx.focus();
+  };
+
+  const open = async () => {
+    AI.open = true;
+    ov.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    render();
+    tx.focus();
+    if (AI.enabled === undefined) {
+      try { const s = await api('/chat/status'); AI.enabled = s.enabled; AI.left = s.left; AI.limit = s.limit; AI.up = s.uploadsLeft; AI.upLimit = s.uploadLimit; } catch { /* keep going */ }
+      render();
+    }
+  };
+  const close = () => { AI.open = false; ov.classList.remove('open'); document.body.style.overflow = ''; $('#aiFab').focus(); };
+
+  $('#aiFab').onclick = open;
+  $('#aiX').onclick = close;
+  $('#aiNew').onclick = () => { if (AI.busy || AI.reading) return; AI.msgs = []; AI.att = null; render(); tx.focus(); };
+  $('#aiAttach').onclick = () => $('#aiFile').click();
+  $('#aiFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; addFile(f); };
+  $('#aiAtt').onclick = e => { if (e.target.closest('#aiDel') && !AI.busy) { AI.att = null; render(); } };
+  ov.onclick = e => { if (e.target === ov) close(); };
+  body.onclick = e => { const b = e.target.closest('button[data-q]'); if (b) send(b.dataset.q); };
+  sendBtn.onclick = () => send();
+  tx.oninput = autosize;
+  tx.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+  AI.esc = e => { if (e.key === 'Escape' && AI.open && !$('#dlg').open) close(); };
+  document.addEventListener('keydown', AI.esc);
+  note();
+}
+
 /* ───────────── theme, shell, login ───────────── */
 function applyTheme(t) { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }
 function themeLabel() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'Light mode' : 'Dark mode'; }
@@ -2011,10 +2449,12 @@ function renderShell() {
   $('#app').innerHTML = `<div class="shell" id="shell"><button class="menu" id="menu" type="button">☰ Menu</button>
     <nav>${NAV[r].map(([k, l]) => `<a href="#/${k}" data-k="${k}">${l}</a>`).join('')}</nav><main id="main"></main></div>`;
   S.key = null;
+  mountChat();
 }
 
 async function showLogin(msg) {
   S.me = null;
+  unmountChat();
   S.alerted = 0;
   S.ff = null;
   const ad = $('#alertDlg');
